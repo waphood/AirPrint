@@ -1,8 +1,13 @@
 # AirPrint Bridge для Windows 10/11 x64
 
+[![Скачать для Windows x64](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-Windows%20x64-0078D4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/waphood/AirPrint/releases/download/v0.1.0/AirPrintBridge-Windows-x64.zip)
+
+## Установка
+
 1. Подключите принтер по USB к ПК. Проверьте, что Windows может печатать на нём.
-2. Распакуйте весь ZIP и запустите Install.cmd. Для первой установки нужен
-   интернет: установщик скачает переносимый SumatraPDF с сайта разработчика.
+2. Скачайте готовый архив `AirPrintBridge-Windows-x64.zip` по кнопке выше,
+   распакуйте его и запустите `Install.cmd`. Сборка не требуется. При первой
+   установке нужен интернет для загрузки SumatraPDF.
    Подтвердите запрос Windows на изменение правил брандмауэра.
 3. Нажмите правой кнопкой мыши на значок принтера рядом с часами. Если он
    скрыт, нажмите стрелку ^. В меню «Принтер Windows» выберите свой принтер.
