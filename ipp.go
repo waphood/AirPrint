@@ -1,6 +1,7 @@
 package main
 
 import (
+	"airprint-bridge/internal/pcprint"
 	"bufio"
 	"context"
 	"fmt"
@@ -22,11 +23,11 @@ import (
 )
 
 const (
-	port        = 8631
+	port        = pcprint.Port
 	queuePath   = "/ipp/print"
 	pdf         = "application/pdf"
 	urf         = "image/urf"
-	maxDocument = 128 << 20
+	maxDocument = pcprint.MaxDocument
 	mediaA4     = "iso_a4_210x297mm"
 	mediaLetter = "na_letter_8.5x11in"
 )
@@ -48,12 +49,13 @@ type options struct {
 }
 
 type bridge struct {
-	selected atomic.Pointer[printer]
-	busy     chan struct{}
-	print    func(context.Context, printer, io.Reader, string, options) error
-	mu       sync.Mutex
-	next     int
-	jobs     map[int]goipp.Attributes
+	selected  atomic.Pointer[printer]
+	pcEnabled atomic.Bool
+	busy      chan struct{}
+	print     func(context.Context, printer, io.Reader, string, options) error
+	mu        sync.Mutex
+	next      int
+	jobs      map[int]goipp.Attributes
 }
 
 func launchBridge(b *bridge) (*http.Server, error) {
@@ -85,7 +87,7 @@ func advertise(p printer) (*zeroconf.Server, error) {
 		profile, color = "W8,SRGB24,RS300", "T"
 	}
 	return zeroconf.Register(name+" (AirPrint)", "_ipp._tcp,_universal", "local", port, []string{
-		"txtvers=1", "qtotal=1", "rp=ipp/print", "ty=" + name,
+		pcprint.Discovery, "txtvers=1", "qtotal=1", "rp=ipp/print", "ty=" + name,
 		"pdl=" + pdf + "," + urf, "URF=" + profile,
 		"Color=" + color, "Duplex=F", "Transparent=T", "Binary=T",
 	}, nil)
@@ -257,6 +259,10 @@ func filter(attrs goipp.Attributes, requested []string) goipp.Attributes {
 }
 
 func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == pcprint.Path {
+		b.servePCPrint(w, r)
+		return
+	}
 	jobPath := strings.TrimPrefix(r.URL.Path, queuePath+"/jobs/")
 	jobID, _ := strconv.Atoi(jobPath)
 	if r.URL.Path != queuePath && jobID <= 0 {

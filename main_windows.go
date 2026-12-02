@@ -1,16 +1,19 @@
 package main
 
 import (
+	"airprint-bridge/internal/pcprint"
 	"context"
 	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -108,12 +111,21 @@ func autostartEnabled() bool {
 
 func runPrint(renderer, dir string) func(context.Context, printer, io.Reader, string, options) error {
 	return func(ctx context.Context, p printer, body io.Reader, format string, opts options) error {
-		file, err := os.CreateTemp(dir, "job-*.pdf")
+		suffix := pcprint.ImageSuffix(format)
+		pattern := "job-*.pdf"
+		if suffix != "" {
+			pattern = "job-*" + suffix
+		}
+		file, err := os.CreateTemp(dir, pattern)
 		if err != nil {
 			return err
 		}
 		defer os.Remove(file.Name())
-		err = writeDocument(file, body, format)
+		if suffix == "" {
+			err = writeDocument(file, body, format)
+		} else {
+			err = writePrintImage(file, body, format)
+		}
 		closeErr := file.Close()
 		if err != nil {
 			return err
@@ -163,7 +175,7 @@ func main() {
 		defer file.Close()
 		log.SetOutput(file)
 	}
-	if jobs, _ := filepath.Glob(filepath.Join(dir, "job-*.pdf")); jobs != nil {
+	if jobs, _ := filepath.Glob(filepath.Join(dir, "job-*")); jobs != nil {
 		for _, job := range jobs {
 			_ = os.Remove(job)
 		}
@@ -188,6 +200,8 @@ func main() {
 	}
 
 	b := &bridge{busy: make(chan struct{}, 1), print: runPrint(renderer, dir), jobs: make(map[int]goipp.Attributes)}
+	enabled, _, _ := settings.GetIntegerValue("PCClientsEnabled")
+	b.pcEnabled.Store(enabled == 1)
 	server, err := launchBridge(b)
 	if err != nil {
 		alert("Не удалось открыть порт печати 8631. "+err.Error(), windows.MB_ICONERROR)
@@ -205,6 +219,8 @@ func tray(b *bridge, settings registry.Key, exe, logPath string) {
 	printersMenu := systray.AddMenuItem("Принтер Windows", "")
 	refresh := systray.AddMenuItem("Обновить список принтеров", "")
 	auto := systray.AddMenuItemCheckbox("Запускать при входе в Windows", "", autostartEnabled())
+	allowPC := systray.AddMenuItemCheckbox("Разрешить задания от ПК в локальной сети", "", b.pcEnabled.Load())
+	hostAddress := systray.AddMenuItem("Адрес этого хоста", "")
 	showLog := systray.AddMenuItem("Открыть журнал", "")
 	systray.AddSeparator()
 	quit := systray.AddMenuItem("Выход", "Остановить AirPrint до следующего запуска")
@@ -236,6 +252,7 @@ func tray(b *bridge, settings registry.Key, exe, logPath string) {
 					continue
 				}
 				item.Check()
+				b.selected.Store(&p)
 				published, err := advertise(p)
 				if err != nil {
 					log.Printf("mDNS: %v", err)
@@ -243,7 +260,6 @@ func tray(b *bridge, settings registry.Key, exe, logPath string) {
 					return
 				}
 				mdns = published
-				b.selected.Store(&p)
 				status.SetTitle("AirPrint: " + p.name)
 				systray.SetTooltip(appName + " — " + p.name)
 			}
@@ -306,6 +322,24 @@ func tray(b *bridge, settings registry.Key, exe, logPath string) {
 				} else {
 					auto.Uncheck()
 				}
+			case <-allowPC.ClickedCh:
+				enable := !b.pcEnabled.Load()
+				var value uint32
+				if enable {
+					value = 1
+				}
+				if err := settings.SetDWordValue("PCClientsEnabled", value); err != nil {
+					alert(err.Error(), windows.MB_ICONERROR)
+					continue
+				}
+				b.pcEnabled.Store(enable)
+				if enable {
+					allowPC.Check()
+				} else {
+					allowPC.Uncheck()
+				}
+			case <-hostAddress.ClickedCh:
+				alert(hostAddresses(), windows.MB_ICONINFORMATION)
 			case <-showLog.ClickedCh:
 				if err := exec.Command("notepad.exe", logPath).Start(); err != nil {
 					alert(fmt.Sprintf("Журнал: %s\n%v", logPath, err), windows.MB_ICONERROR)
@@ -319,4 +353,20 @@ func tray(b *bridge, settings registry.Key, exe, logPath string) {
 			}
 		}
 	}()
+}
+
+func hostAddresses() string {
+	addrs, _ := net.InterfaceAddrs()
+	var addresses []string
+	for _, addr := range addrs {
+		subnet, ok := addr.(*net.IPNet)
+		if ok && subnet.IP.To4() != nil && subnet.IP.IsGlobalUnicast() {
+			addresses = append(addresses, subnet.IP.String())
+		}
+	}
+	if len(addresses) == 0 {
+		return "У хоста пока нет адреса IPv4 в локальной сети."
+	}
+	sort.Strings(addresses)
+	return "Введите подходящий адрес этого ПК в клиенте:\n\n" + strings.Join(addresses, "\n")
 }

@@ -1,2 +1,4 @@
 /AirPrintBridge.exe
 /SumatraPDF.exe
+/AirPrintClient.exe
+/cmd/airprint-client/*.syso
