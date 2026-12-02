@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -160,6 +161,9 @@ func main() {
 		alert(err.Error(), windows.MB_ICONERROR)
 		return
 	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(exe), pcprint.UpdateRequest)); err == nil {
+		return
+	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		alert(err.Error(), windows.MB_ICONERROR)
@@ -208,10 +212,10 @@ func main() {
 		return
 	}
 	defer server.Close()
-	systray.Run(func() { tray(b, settings, exe, logPath) }, func() {})
+	systray.Run(func() { tray(b, settings, exe, logPath, server) }, func() {})
 }
 
-func tray(b *bridge, settings registry.Key, exe, logPath string) {
+func tray(b *bridge, settings registry.Key, exe, logPath string, server *http.Server) {
 	systray.SetIcon(icon)
 	systray.SetTooltip(appName)
 	status := systray.AddMenuItem("Выберите принтер", "")
@@ -231,6 +235,9 @@ func tray(b *bridge, settings registry.Key, exe, logPath string) {
 		defer close(stop)
 		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()
+		updateTick := time.NewTicker(2 * time.Second)
+		defer updateTick.Stop()
+		updatePath := filepath.Join(filepath.Dir(exe), pcprint.UpdateRequest)
 		var mdns *zeroconf.Server
 		items := make(map[string]*systray.MenuItem)
 		var available []printer
@@ -302,6 +309,16 @@ func tray(b *bridge, settings registry.Key, exe, logPath string) {
 		reload()
 		for {
 			select {
+			case <-updateTick.C:
+				if _, err := os.Stat(updatePath); err == nil {
+					status.SetTitle("Завершение заданий перед обновлением…")
+					if mdns != nil {
+						mdns.Shutdown()
+					}
+					_ = server.Shutdown(context.Background())
+					systray.Quit()
+					return
+				}
 			case <-tick.C:
 				if mdns == nil && selected != "" {
 					update()

@@ -112,8 +112,8 @@ func prepare(paths []string) ([]printFile, error) {
 	for _, path := range paths {
 		name := filepath.Base(path)
 		format := pcprint.Format(path)
-		if format == "" {
-			return nil, fmt.Errorf("%s: выберите PDF, PNG или JPEG.", name)
+		if format == "" && !officeDocument(path) {
+			return nil, fmt.Errorf("%s: сохраните файл в PDF и отправьте его.", name)
 		}
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() {

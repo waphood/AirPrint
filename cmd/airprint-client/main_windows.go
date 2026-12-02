@@ -3,10 +3,14 @@ package main
 //go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -manifest client.manifest -ico ../../tray.ico -o client_windows_amd64.syso
 
 import (
+	"airprint-bridge/internal/pcprint"
 	"context"
 	"fmt"
+	"golang.org/x/sys/windows/registry"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -23,6 +27,7 @@ type clientWindow struct {
 	art                                         *walk.CustomWidget
 	hosts                                       []discoveredHost
 	searching, sending                          bool
+	pending                                     []string
 	started                                     time.Time
 	canvasBackground, track, accent, paper, ink *walk.SolidColorBrush
 	ctx                                         context.Context
@@ -31,15 +36,21 @@ type clientWindow struct {
 
 func main() {
 	runtime.LockOSThread()
-	if err := openClient(); err != nil {
+	if exe, err := os.Executable(); err == nil {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(exe), pcprint.UpdateRequest)); err == nil {
+			walk.MsgBox(nil, "AirPrint Bridge", "Устанавливается обновление. Откройте клиент через минуту.", walk.MsgBoxIconInformation)
+			return
+		}
+	}
+	if err := openClient(os.Args[1:]); err != nil {
 		walk.MsgBox(nil, "AirPrint Bridge", err.Error(), walk.MsgBoxIconError)
 	}
 }
 
-func openClient() error {
+func openClient(paths []string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := &clientWindow{ctx: ctx}
+	c := &clientWindow{ctx: ctx, pending: paths}
 	defer c.closed.Store(true)
 	for _, brush := range []struct {
 		target **walk.SolidColorBrush
@@ -66,7 +77,7 @@ func openClient() error {
 		MinSize:     Size{Width: 510, Height: 410},
 		Font:        Font{Family: "Segoe UI", PointSize: 10},
 		Layout:      VBox{Margins: Margins{Left: 24, Top: 20, Right: 24, Bottom: 20}, Spacing: 10},
-		OnDropFiles: c.send,
+		OnDropFiles: c.acceptFiles,
 		Children: []Widget{
 			Label{
 				Text: "Печать на другом ПК",
@@ -85,7 +96,7 @@ func openClient() error {
 				AssignTo: &c.art, MinSize: Size{Height: 105}, StretchFactor: 1,
 				InvalidatesOnResize: true, PaintMode: PaintBuffered, Paint: c.paint,
 			},
-			Label{Text: "Перетащите PDF, PNG или JPEG в окно, чтобы отправить на печать."},
+			Label{Text: "Перетащите документы, таблицы или изображения в окно."},
 			PushButton{AssignTo: &c.choose, Text: "Выбрать файлы и отправить", OnClicked: c.chooseFiles},
 			Label{AssignTo: &c.status, Text: " ", MinSize: Size{Height: 42}, TextAlignment: AlignNear},
 		},
@@ -97,7 +108,13 @@ func openClient() error {
 		c.closed.Store(true)
 		cancel()
 	})
+	if key, err := registry.OpenKey(registry.CURRENT_USER, clientSettings, registry.QUERY_VALUE); err == nil {
+		saved, _, _ := key.GetStringValue("Host")
+		_ = key.Close()
+		_ = c.address.SetText(saved)
+	}
 	c.scan()
+	c.showPending()
 	c.window.Run()
 	return nil
 }
@@ -142,25 +159,49 @@ func (c *clientWindow) scan() {
 			}
 			if err != nil || len(hosts) == 0 {
 				_ = c.status.SetText("Хосты не найдены. Введите IP-адрес из меню трея на хосте.")
+				c.showPending()
 				return
 			}
 			if len(hosts) == 1 && c.address.Text() == "" {
 				_ = c.hostList.SetCurrentIndex(0)
 			}
 			_ = c.status.SetText(fmt.Sprintf("Найдено хостов: %d", len(hosts)))
+			c.showPending()
 		})
 	}()
 }
 
+const clientSettings = `Software\AirPrintBridge\Client`
+
+func (c *clientWindow) showPending() {
+	if len(c.pending) > 0 {
+		_ = c.choose.SetText("Отправить выбранные файлы")
+		_ = c.status.SetText(fmt.Sprintf("Выбрано файлов: %d. Укажите хост и нажмите «Отправить».", len(c.pending)))
+	}
+}
+
+func (c *clientWindow) acceptFiles(paths []string) {
+	if c.sending {
+		return
+	}
+	c.pending = append([]string(nil), paths...)
+	c.showPending()
+	c.send(paths)
+}
+
 func (c *clientWindow) chooseFiles() {
+	if len(c.pending) > 0 {
+		c.send(c.pending)
+		return
+	}
 	dialog := walk.FileDialog{
 		Title:  "Выберите файлы для печати",
-		Filter: "PDF, PNG и JPEG (*.pdf;*.png;*.jpg;*.jpeg)|*.pdf;*.png;*.jpg;*.jpeg",
+		Filter: "Документы и изображения|*.pdf;*.png;*.jpg;*.jpeg;*.doc;*.docx;*.odt;*.rtf;*.xls;*.xlsx;*.ods;*.csv;*.ppt;*.pptx;*.odp;*.txt|Все файлы|*.*",
 	}
 	if ok, err := dialog.ShowOpenMultiple(c.window); err != nil {
 		_ = c.status.SetText("Не удалось открыть окно выбора файлов.")
 	} else if ok {
-		c.send(dialog.FilePaths)
+		c.acceptFiles(dialog.FilePaths)
 	}
 }
 
@@ -172,6 +213,12 @@ func (c *clientWindow) send(paths []string) {
 	if err != nil {
 		_ = c.status.SetText(err.Error())
 		return
+	}
+	c.pending = nil
+	_ = c.choose.SetText("Выбрать файлы и отправить")
+	if key, _, err := registry.CreateKey(registry.CURRENT_USER, clientSettings, registry.SET_VALUE); err == nil {
+		_ = key.SetStringValue("Host", strings.TrimSpace(c.address.Text()))
+		_ = key.Close()
 	}
 	c.sending = true
 	c.started = time.Now()
@@ -212,8 +259,13 @@ func (c *clientWindow) sendBatch(ctx context.Context, endpoint string, paths []s
 		c.update(func() {
 			_ = c.status.SetText(fmt.Sprintf("Отправка %d из %d · %s", i+1, len(files), name))
 		})
-		if err := sendFile(ctx, endpoint, file); err != nil {
-			return fmt.Sprintf("Принято %d из %d. %s", i, len(files), err)
+		converted, cleanup, err := convertDocument(ctx, file)
+		if err == nil {
+			err = sendFile(ctx, endpoint, converted)
+		}
+		cleanup()
+		if err != nil {
+			return fmt.Sprintf("Принято %d из %d. %s: %s", i, len(files), name, err)
 		}
 	}
 	return fmt.Sprintf("В очередь Windows отправлено %d из %d · %s", len(files), len(files), host.Printer)
