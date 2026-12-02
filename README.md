@@ -1,6 +1,6 @@
 # AirPrint Bridge для Windows 10/11 x64
 
-[![Скачать для Windows x64](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-Windows%20x64-0078D4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/waphood/AirPrint/releases/download/v0.3.0/AirPrintBridge-Host-Client-Windows-x64.zip)
+[![Скачать для Windows x64](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-Windows%20x64-0078D4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/waphood/AirPrint/releases/download/v0.3.1/AirPrintBridge-Host-Client-Windows-x64.zip)
 
 AirPrint Bridge позволяет печатать на принтере, подключённом к Windows-ПК,
 с другого компьютера или телефона в локальной сети. Архив содержит хост,
@@ -69,6 +69,15 @@ AirPrint Bridge позволяет печатать на принтере, по�
 Если планировщик недоступен, скачайте ZIP нового релиза и снова запустите
 `Install.cmd` после закрытия приложений. Журнал обновлений находится в
 `%LOCALAPPDATA%\AirPrintBridge\update.log`.
+
+## Удаление
+
+Закройте клиент и выберите **«Выход»** в трее хоста. В распакованном архиве
+запустите **«Удалить утилиту.cmd»** и подтвердите удаление. Скрипт удаляет
+установленные компоненты, настройки, автозапуск, задачу обновления, ярлыки,
+пункт Проводника и правила брандмауэра хоста. Для удаления правил Windows
+попросит подтверждение администратора. Принтер, драйвер, LibreOffice и
+скачанный архив остаются на ПК.
 
 ## Печать с телефона
 
