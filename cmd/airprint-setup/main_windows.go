@@ -3,13 +3,16 @@ package main
 //go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -manifest ../airprint-client/client.manifest -ico ../../tray.ico -o setup_windows_amd64.syso
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
@@ -67,10 +70,12 @@ func openSetup() error {
 		_ = progress.SetMarqueeMode(true)
 		_ = status.SetText("Выполняется… Подтвердите запрос Windows, если он появится.")
 		go func() {
-			command := exec.Command(filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), args...)
-			command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-			output, err := command.CombinedOutput()
-			text := strings.TrimSpace(string(output))
+			text, err := runSetup(system, args)
+			if err == nil && !uninstall {
+				if launchErr := launchInstalled(role); launchErr != nil {
+					text += "\nAIRPRINT_START_FAILED"
+				}
+			}
 			window.Synchronize(func() {
 				running = false
 				_ = progress.SetMarqueeMode(false)
@@ -85,6 +90,8 @@ func openSetup() error {
 				}
 				if strings.Contains(text, "AIRPRINT_UPDATE_TASK_UNAVAILABLE") {
 					walk.MsgBox(window, title, "Установка завершена. Планировщик не настроил автообновление.", walk.MsgBoxIconWarning)
+				} else if strings.Contains(text, "AIRPRINT_START_FAILED") {
+					walk.MsgBox(window, title, "Установка завершена. Откройте приложение из меню «Пуск».", walk.MsgBoxIconInformation)
 				} else {
 					_ = status.SetText("Готово.")
 					walk.MsgBox(window, title, "Готово.", walk.MsgBoxIconInformation)
@@ -130,4 +137,50 @@ func openSetup() error {
 	})
 	window.Run()
 	return nil
+}
+
+func runSetup(system string, args []string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	output, err := os.CreateTemp("", "AirPrintSetup-*.log")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(output.Name())
+	defer output.Close()
+	command := exec.CommandContext(ctx, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), args...)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	// A file lets Wait finish even if an elevated helper inherits its output handle.
+	command.Stdout, command.Stderr = output, output
+	err = command.Run()
+	if ctx.Err() != nil {
+		return "Истекло время ожидания. Проверьте подключение к интернету и подтвердите запрос Windows при повторной установке.", ctx.Err()
+	}
+	_, _ = output.Seek(0, io.SeekStart)
+	text, _ := io.ReadAll(io.LimitReader(output, 32<<10))
+	return strings.TrimSpace(string(text)), err
+}
+
+func launchInstalled(role string) error {
+	root := filepath.Join(os.Getenv("LOCALAPPDATA"), "AirPrintBridge")
+	var startErr error
+	for _, app := range []struct {
+		file   string
+		wanted bool
+	}{
+		{"AirPrintBridge.exe", role == "2" || role == "3"},
+		{"AirPrintClient.exe", role == "1" || role == "3"},
+	} {
+		if !app.wanted {
+			continue
+		}
+		command := exec.Command(filepath.Join(root, app.file))
+		command.Dir = root
+		if err := command.Start(); err != nil {
+			startErr = err
+		} else {
+			_ = command.Process.Release()
+		}
+	}
+	return startErr
 }

@@ -48,7 +48,7 @@ try {
                 (Get-FileHash -LiteralPath $renderer -Algorithm SHA256).Hash -ne $rendererHash) {
                 Write-Host 'Downloading the portable PDF print engine from SumatraPDF...'
                 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-                Invoke-WebRequest -UseBasicParsing -Uri 'https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip' -OutFile $archive
+                Invoke-WebRequest -UseBasicParsing -TimeoutSec 90 -Uri 'https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip' -OutFile $archive
                 if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne
                     '98b33a518d42986856d225064b0cd2d3643ecf78cbf84ab873d26cc51877a544') {
                     throw 'The SumatraPDF download failed its SHA-256 check.'
@@ -132,8 +132,8 @@ try {
         if (!$graphical) { [void](Read-Host 'Нажмите Enter для продолжения') }
     }
 
-    if ($hostWanted) { Start-Process -FilePath $exe -WorkingDirectory $target }
-    if ($clientWanted) { Start-Process -FilePath $client -WorkingDirectory $target }
+    if (!$graphical -and $hostWanted) { Start-Process -FilePath $exe -WorkingDirectory $target }
+    if (!$graphical -and $clientWanted) { Start-Process -FilePath $client -WorkingDirectory $target }
 } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
