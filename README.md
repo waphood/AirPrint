@@ -1,10 +1,11 @@
 # AirPrint Bridge для Windows 10/11 x64
 
-[![Скачать для Windows x64](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-Windows%20x64-0078D4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/waphood/AirPrint/releases/latest/download/AirPrintBridge-Host-Client-Windows-x64.zip)
+[![Скачать для Windows x64](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-Windows%20x64-0078D4?style=for-the-badge&logo=github&logoColor=white)](https://github.com/waphood/AirPrint/releases/latest/download/AirPrintBridge-Setup-Windows-x64.zip)
 
 AirPrint Bridge позволяет печатать на принтере, подключённом к Windows-ПК,
 с другого компьютера или телефона в локальной сети. Архив содержит хост,
-клиент и установщик для обоих компонентов. Сборка не требуется.
+клиент и установщик для обоих компонентов. Распакуйте весь ZIP и запустите
+`Install.cmd`. Служебные файлы находятся в папке `Program`.
 
 ## 1. Настройте хост на ПК с принтером
 
