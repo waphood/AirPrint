@@ -6,7 +6,7 @@ $hostExe = Join-Path $root 'AirPrintBridge.exe'
 $lock = $null
 $taskName = 'AirPrint Bridge Update'
 $settings = 'HKCU:\Software\AirPrintBridge'
-$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$run = 'Software\Microsoft\Windows\CurrentVersion\Run'
 
 try {
     if ($PSScriptRoot -eq $root -or $PSScriptRoot.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
@@ -21,8 +21,8 @@ try {
         throw 'Закройте окно клиента и выберите «Выход» в трее хоста. Затем запустите удаление ещё раз.'
     }
     $hasHost = (Test-Path -LiteralPath $hostExe) -or
-        ($null -ne (Get-ItemPropertyValue -LiteralPath $settings -Name 'Initialized' -ErrorAction SilentlyContinue)) -or
-        ($null -ne (Get-ItemPropertyValue -LiteralPath $run -Name 'AirPrintBridge' -ErrorAction SilentlyContinue))
+        ($null -ne [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\AirPrintBridge', 'Initialized', $null)) -or
+        ($null -ne [Microsoft.Win32.Registry]::GetValue(('HKEY_CURRENT_USER\' + $run), 'AirPrintBridge', $null))
 
     if (Test-Path -LiteralPath $root) {
         try {
@@ -64,8 +64,9 @@ try {
         if ($admin.ExitCode -ne 0) { throw 'Не удалось удалить правила брандмауэра.' }
     }
 
-    if ($null -ne (Get-ItemPropertyValue -LiteralPath $run -Name 'AirPrintBridge' -ErrorAction SilentlyContinue)) {
-        Remove-ItemProperty -LiteralPath $run -Name 'AirPrintBridge'
+    $runKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($run, $true)
+    if ($runKey) {
+        try { $runKey.DeleteValue('AirPrintBridge', $false) } finally { $runKey.Dispose() }
     }
     if (Test-Path -LiteralPath $settings) { Remove-Item -LiteralPath $settings -Recurse -Force }
     $associations = 'HKCU:\Software\Classes\SystemFileAssociations'
@@ -87,6 +88,9 @@ try {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
     Write-Host 'AirPrint Bridge удалён. Скачанный архив и его распакованную копию можно удалить отдельно.'
 } catch {
+    if ($env:AIRPRINT_SETUP_ERROR_FILE) {
+        [IO.File]::WriteAllText($env:AIRPRINT_SETUP_ERROR_FILE, $_.Exception.Message, [Text.Encoding]::UTF8)
+    }
     Write-Host $_.Exception.Message -ForegroundColor Red
     exit 1
 } finally {

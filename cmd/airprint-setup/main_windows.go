@@ -147,14 +147,22 @@ func runSetup(system string, args []string) (string, error) {
 		return "", err
 	}
 	defer os.Remove(output.Name())
+	errorPath := output.Name() + ".error"
+	defer os.Remove(errorPath)
 	defer output.Close()
 	command := exec.CommandContext(ctx, filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), args...)
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	// A file lets Wait finish even if an elevated helper inherits its output handle.
 	command.Stdout, command.Stderr = output, output
+	command.Env = append(os.Environ(), "AIRPRINT_SETUP_ERROR_FILE="+errorPath)
 	err = command.Run()
 	if ctx.Err() != nil {
 		return "Истекло время ожидания. Проверьте подключение к интернету и подтвердите запрос Windows при повторной установке.", ctx.Err()
+	}
+	if err != nil {
+		if message, readErr := os.ReadFile(errorPath); readErr == nil {
+			return strings.TrimSpace(strings.TrimPrefix(string(message), "\ufeff")), err
+		}
 	}
 	_, _ = output.Seek(0, io.SeekStart)
 	text, _ := io.ReadAll(io.LimitReader(output, 32<<10))
