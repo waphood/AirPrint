@@ -2,3 +2,6 @@
 /SumatraPDF.exe
 /AirPrintClient.exe
 /cmd/airprint-client/*.syso
+
+/cmd/airprint-setup/*.syso
+/AirPrintSetup.exe

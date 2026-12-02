@@ -48,6 +48,7 @@ function render() {
       const img = document.createElement("img");
       img.className = "thumb";
       img.alt = "";
+      img.draggable = false;
       img.src = entry.preview;
       img.addEventListener("error", () => img.replaceWith(icon), {once: true});
       row.append(img);
@@ -216,6 +217,16 @@ window.addEventListener("drop", event => {
   addFiles(event.dataTransfer.files);
 });
 byId("discover").onclick = discover;
+
+function editingField(target) {
+  return target instanceof Element && target.closest("input, textarea, [contenteditable=true]");
+}
+
+for (const event of ["copy", "selectstart", "contextmenu"]) {
+  document.addEventListener(event, e => {
+    if (!editingField(e.target)) e.preventDefault();
+  });
+}
 
 (async () => {
   try {

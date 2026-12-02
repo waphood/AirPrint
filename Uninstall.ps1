@@ -1,4 +1,6 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param([switch]$Confirmed)
+
+$ErrorActionPreference = 'Stop'
 $root = Join-Path $env:LOCALAPPDATA 'AirPrintBridge'
 $hostExe = Join-Path $root 'AirPrintBridge.exe'
 $lock = $null
@@ -11,7 +13,9 @@ try {
         throw 'Запустите удаление из распакованного архива.'
     }
     Write-Host 'Удаление AirPrint Bridge: хост, клиент и их настройки.'
-    if ((Read-Host 'Введите 1 для удаления или нажмите Enter для отмены') -ne '1') { return }
+    if ($Confirmed) {
+        try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+    } elseif ((Read-Host 'Введите 1 для удаления или нажмите Enter для отмены') -ne '1') { return }
 
     if (Get-Process -Name AirPrintBridge,AirPrintClient -ErrorAction SilentlyContinue) {
         throw 'Закройте окно клиента и выберите «Выход» в трее хоста. Затем запустите удаление ещё раз.'
@@ -56,7 +60,7 @@ try {
 "@
         $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($firewall))
         Write-Host 'Подтвердите запрос Windows для удаления правил брандмауэра хоста.'
-        $admin = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-EncodedCommand',$encoded) -Verb RunAs -Wait -PassThru
+        $admin = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-EncodedCommand',$encoded) -Verb RunAs -Wait -PassThru
         if ($admin.ExitCode -ne 0) { throw 'Не удалось удалить правила брандмауэра.' }
     }
 

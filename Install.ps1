@@ -1,11 +1,18 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param([ValidateSet("1","2","3")][string]$Role)
+
+$ErrorActionPreference = 'Stop'
 
 try {
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw 'This package requires 64-bit Windows.'
     }
-    Write-Host '1. Клиент    2. Хост с принтером    3. Оба компонента'
-    $role = Read-Host 'Выберите 1, 2 или 3'
+    $graphical = [bool]$Role
+    if (!$Role) {
+        Write-Host '1. Клиент    2. Хост с принтером    3. Оба компонента'
+        $Role = Read-Host 'Выберите 1, 2 или 3'
+    } else {
+        try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+    }
     if ($role -notin '1', '2', '3') { throw 'Выберите 1, 2 или 3.' }
 
     $target = Join-Path $env:LOCALAPPDATA 'AirPrintBridge'
@@ -78,7 +85,7 @@ try {
 "@
             $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($firewall))
             Write-Host 'Windows will ask permission to allow AirPrint on private local networks.'
-            $admin = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-EncodedCommand',$encoded) -Verb RunAs -Wait -PassThru
+            $admin = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-WindowStyle','Hidden','-EncodedCommand',$encoded) -Verb RunAs -Wait -PassThru
             if ($admin.ExitCode -ne 0) {
                 throw 'Windows Firewall rules could not be installed.'
             }
@@ -120,8 +127,9 @@ try {
         Register-ScheduledTask -TaskName 'AirPrint Bridge Update' -Action $action -Trigger @($logon, $repeating) -Principal $principal -Settings $settings -Force | Out-Null
     } catch {
         Write-Warning ('Автообновление не настроено: ' + $_.Exception.Message)
+        if ($graphical) { Write-Output 'AIRPRINT_UPDATE_TASK_UNAVAILABLE' }
         Write-Host 'Обновление можно установить вручную из ZIP нового релиза.'
-        [void](Read-Host 'Нажмите Enter для продолжения')
+        if (!$graphical) { [void](Read-Host 'Нажмите Enter для продолжения') }
     }
 
     if ($hostWanted) { Start-Process -FilePath $exe -WorkingDirectory $target }

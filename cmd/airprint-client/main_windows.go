@@ -16,6 +16,7 @@ import (
 
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
+	"github.com/lxn/win"
 )
 
 type clientWindow struct {
@@ -77,7 +78,7 @@ func openClient(paths []string) error {
 	err := (MainWindow{
 		AssignTo:    &c.window,
 		Title:       "AirPrint Bridge",
-		Size:        Size{Width: 570, Height: 425},
+		Size:        Size{Width: 510, Height: 410},
 		MinSize:     Size{Width: 510, Height: 410},
 		Font:        Font{Family: "Segoe UI", PointSize: 10},
 		Layout:      VBox{Margins: Margins{Left: 24, Top: 20, Right: 24, Bottom: 20}, Spacing: 10},
@@ -108,6 +109,8 @@ func openClient(paths []string) error {
 	if err != nil {
 		return err
 	}
+	style := win.GetWindowLong(c.window.Handle(), win.GWL_STYLE)
+	win.SetWindowLong(c.window.Handle(), win.GWL_STYLE, style&^(win.WS_THICKFRAME|win.WS_MAXIMIZEBOX))
 	c.window.Closing().Attach(func(_ *bool, _ walk.CloseReason) {
 		c.closed.Store(true)
 		cancel()

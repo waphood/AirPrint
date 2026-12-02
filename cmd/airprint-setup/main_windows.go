@@ -1,0 +1,133 @@
+package main
+
+//go:generate go run github.com/akavel/rsrc@v0.10.2 -arch amd64 -manifest ../airprint-client/client.manifest -ico ../../tray.ico -o setup_windows_amd64.syso
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+
+	"github.com/lxn/walk"
+	. "github.com/lxn/walk/declarative"
+	"github.com/lxn/win"
+	"golang.org/x/sys/windows"
+)
+
+func main() {
+	runtime.LockOSThread()
+	if err := openSetup(); err != nil {
+		walk.MsgBox(nil, "AirPrint Bridge", err.Error(), walk.MsgBoxIconError)
+	}
+}
+
+func openSetup() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	uninstall := strings.EqualFold(filepath.Base(exe), "Uninstall.exe")
+	payload := filepath.Join(filepath.Dir(exe), "Program")
+	title, detail := "Установить AirPrint Bridge", "Выберите, как будет использоваться этот компьютер."
+	script := "Install.ps1"
+	if uninstall {
+		title, detail = "Удалить AirPrint Bridge", "Будут удалены хост, клиент и их настройки."
+		script = "Uninstall.ps1"
+	}
+	if _, err := os.Stat(filepath.Join(payload, script)); err != nil {
+		return fmt.Errorf("Распакуйте весь архив, включая папку Program, и запустите приложение снова.")
+	}
+	var (
+		window   *walk.MainWindow
+		actions  *walk.Composite
+		status   *walk.Label
+		progress *walk.ProgressBar
+		running  bool
+	)
+	start := func(role string) {
+		if running {
+			return
+		}
+		system, err := windows.GetSystemDirectory()
+		if err != nil {
+			walk.MsgBox(window, title, err.Error(), walk.MsgBoxIconError)
+			return
+		}
+		args := []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", filepath.Join(payload, script)}
+		if uninstall {
+			args = append(args, "-Confirmed")
+		} else {
+			args = append(args, "-Role", role)
+		}
+		running = true
+		actions.SetEnabled(false)
+		_ = progress.SetMarqueeMode(true)
+		_ = status.SetText("Выполняется… Подтвердите запрос Windows, если он появится.")
+		go func() {
+			command := exec.Command(filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), args...)
+			command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+			output, err := command.CombinedOutput()
+			text := strings.TrimSpace(string(output))
+			window.Synchronize(func() {
+				running = false
+				_ = progress.SetMarqueeMode(false)
+				if err != nil {
+					_ = status.SetText("Операция не завершена.")
+					actions.SetEnabled(true)
+					if text == "" {
+						text = err.Error()
+					}
+					walk.MsgBox(window, title, text, walk.MsgBoxIconError)
+					return
+				}
+				if strings.Contains(text, "AIRPRINT_UPDATE_TASK_UNAVAILABLE") {
+					walk.MsgBox(window, title, "Установка завершена. Планировщик не настроил автообновление.", walk.MsgBoxIconWarning)
+				} else {
+					_ = status.SetText("Готово.")
+					walk.MsgBox(window, title, "Готово.", walk.MsgBoxIconInformation)
+				}
+				_ = window.Close()
+			})
+		}()
+	}
+
+	buttons := []Widget{
+		PushButton{Text: "Клиент", ToolTipText: "Отправлять файлы на другой ПК", OnClicked: func() { start("1") }},
+		PushButton{Text: "Хост с принтером", OnClicked: func() { start("2") }},
+		PushButton{Text: "Оба компонента", OnClicked: func() { start("3") }},
+	}
+	if uninstall {
+		buttons = []Widget{
+			PushButton{Text: "Отмена", OnClicked: func() { _ = window.Close() }},
+			PushButton{Text: "Удалить утилиту", OnClicked: func() { start("") }},
+		}
+	}
+	err = (MainWindow{
+		AssignTo: &window,
+		Title:    title,
+		Size:     Size{Width: 470, Height: 225},
+		MinSize:  Size{Width: 470, Height: 225},
+		Font:     Font{Family: "Segoe UI", PointSize: 10},
+		Layout:   VBox{Margins: Margins{Left: 19, Right: 19, Top: 16, Bottom: 16}, Spacing: 10},
+		Children: []Widget{
+			Label{Text: title, Font: Font{Family: "Segoe UI", PointSize: 17, Bold: true}},
+			Label{Text: detail},
+			Composite{AssignTo: &actions, Layout: HBox{MarginsZero: true}, Children: buttons},
+			ProgressBar{AssignTo: &progress},
+			Label{AssignTo: &status, Text: " "},
+		},
+	}).Create()
+	if err != nil {
+		return err
+	}
+	style := win.GetWindowLong(window.Handle(), win.GWL_STYLE)
+	win.SetWindowLong(window.Handle(), win.GWL_STYLE, style&^(win.WS_THICKFRAME|win.WS_MAXIMIZEBOX))
+	window.Closing().Attach(func(cancel *bool, _ walk.CloseReason) {
+		*cancel = running
+	})
+	window.Run()
+	return nil
+}
