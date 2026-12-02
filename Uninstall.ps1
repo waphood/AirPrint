@@ -24,20 +24,33 @@ try {
         ($null -ne [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\AirPrintBridge', 'Initialized', $null)) -or
         ($null -ne [Microsoft.Win32.Registry]::GetValue(('HKEY_CURRENT_USER\' + $run), 'AirPrintBridge', $null))
 
-    if (Test-Path -LiteralPath $root) {
-        try {
-            $lock = [IO.File]::Open((Join-Path $root 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-        } catch [IO.IOException] {
-            throw 'Утилита обновляется. Повторите удаление после завершения обновления.'
-        }
-    }
     $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
+    $ownTask = $false
     if ($task) {
         $updater = Join-Path $root 'Update.ps1'
-        $ownAction = $task.Actions | Where-Object { $_.Arguments -and $_.Arguments.Contains('"' + $updater + '"') }
-        if ($ownAction) {
-            Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
+        $ownTask = [bool]($task.Actions | Where-Object { $_.Arguments -and $_.Arguments.Contains('"' + $updater + '"') })
+        if ($ownTask) {
+            Disable-ScheduledTask -InputObject $task | Out-Null
+            Stop-ScheduledTask -InputObject $task
         }
+    }
+
+    if (Test-Path -LiteralPath $root) {
+        $lockPath = Join-Path $root 'update.lock'
+        $deadline = [DateTime]::UtcNow.AddSeconds(12)
+        do {
+            try {
+                $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+            } catch [IO.IOException] {
+                if ([DateTime]::UtcNow -ge $deadline) {
+                    throw 'Не удалось освободить файлы AirPrint Bridge. Перезагрузите ПК и снова запустите удаление.'
+                }
+                Start-Sleep -Milliseconds 250
+            }
+        } until ($lock)
+    }
+    if ($ownTask) {
+        Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm:$false
     }
 
     if ($hasHost) {
