@@ -20,10 +20,11 @@ const (
 )
 
 type Host struct {
-	Version string `json:"version"`
-	Name    string `json:"name"`
-	Printer string `json:"printer"`
-	Enabled bool   `json:"enabled"`
+	Version      string `json:"version"`
+	Name         string `json:"name"`
+	Printer      string `json:"printer"`
+	Confirmation bool   `json:"confirmation,omitempty"`
+	Enabled      bool   `json:"enabled"`
 }
 
 func Format(path string) string {

@@ -42,7 +42,11 @@ func main() {
 			return
 		}
 	}
-	if err := openClient(os.Args[1:]); err != nil {
+	usedWeb, err := openWebClient(os.Args[1:])
+	if !usedWeb && err == nil {
+		err = openClient(os.Args[1:])
+	}
+	if err != nil {
 		walk.MsgBox(nil, "AirPrint Bridge", err.Error(), walk.MsgBoxIconError)
 	}
 }
@@ -261,6 +265,11 @@ func (c *clientWindow) sendBatch(ctx context.Context, endpoint string, paths []s
 		})
 		converted, cleanup, err := convertDocument(ctx, file)
 		if err == nil {
+			if host.Confirmation {
+				c.update(func() {
+					_ = c.status.SetText(fmt.Sprintf("Ожидание подтверждения на хосте · %d из %d", i+1, len(files)))
+				})
+			}
 			err = sendFile(ctx, endpoint, converted)
 		}
 		cleanup()

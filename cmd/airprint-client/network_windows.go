@@ -23,7 +23,7 @@ import (
 var httpClient = &http.Client{
 	Transport: &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: 4 * time.Second}).DialContext,
-		ResponseHeaderTimeout: 2 * time.Minute,
+		ResponseHeaderTimeout: 3 * time.Minute,
 	},
 	Timeout:       5 * time.Minute,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -162,6 +162,12 @@ func sendFile(ctx context.Context, endpoint string, file printFile) error {
 		return errors.New("Хост уже обрабатывает задание. Попробуйте чуть позже.")
 	case "invalid-image":
 		return errors.New("Хост отклонил повреждённое или слишком большое изображение.")
+	case "print-declined":
+		return errors.New("На хосте отклонили печать.")
+	case "confirmation-expired":
+		return errors.New("Время ожидания подтверждения на хосте истекло.")
+	case "confirmation-unavailable":
+		return errors.New("Хост не смог показать окно подтверждения.")
 	case "print-failed":
 		return errors.New("Хост не смог передать задание в очередь Windows. Проверьте журнал в трее хоста.")
 	default:

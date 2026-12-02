@@ -134,6 +134,11 @@ func runPrint(renderer, dir string) func(context.Context, printer, io.Reader, st
 		if closeErr != nil {
 			return closeErr
 		}
+		if opts.beforePrint != nil {
+			if err := opts.beforePrint(ctx); err != nil {
+				return err
+			}
+		}
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, renderer, "-appdata", dir, "-silent",
@@ -144,6 +149,10 @@ func runPrint(renderer, dir string) func(context.Context, printer, io.Reader, st
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--confirm-print" {
+		showPrintConfirmation(os.Args[2])
+		return
+	}
 	mutex, err := windows.CreateMutex(nil, false, utf16(`Local\AirPrintBridge`))
 	if mutex != 0 {
 		defer windows.CloseHandle(mutex)
@@ -206,6 +215,9 @@ func main() {
 	b := &bridge{busy: make(chan struct{}, 1), print: runPrint(renderer, dir), jobs: make(map[int]goipp.Attributes)}
 	enabled, _, _ := settings.GetIntegerValue("PCClientsEnabled")
 	b.pcEnabled.Store(enabled == 1)
+	requireConfirmation, _, _ := settings.GetIntegerValue("ConfirmPCPrinting")
+	b.pcConfirm.Store(requireConfirmation == 1)
+	b.confirmPrint = requestPrintConfirmation(exe)
 	server, err := launchBridge(b)
 	if err != nil {
 		alert("Не удалось открыть порт печати 8631. "+err.Error(), windows.MB_ICONERROR)
@@ -224,6 +236,7 @@ func tray(b *bridge, settings registry.Key, exe, logPath string, server *http.Se
 	refresh := systray.AddMenuItem("Обновить список принтеров", "")
 	auto := systray.AddMenuItemCheckbox("Запускать при входе в Windows", "", autostartEnabled())
 	allowPC := systray.AddMenuItemCheckbox("Разрешить задания от ПК в локальной сети", "", b.pcEnabled.Load())
+	confirmPC := systray.AddMenuItemCheckbox("Подтверждать печать от клиентов", "", b.pcConfirm.Load())
 	hostAddress := systray.AddMenuItem("Адрес этого хоста", "")
 	showLog := systray.AddMenuItem("Открыть журнал", "")
 	systray.AddSeparator()
@@ -354,6 +367,22 @@ func tray(b *bridge, settings registry.Key, exe, logPath string, server *http.Se
 					allowPC.Check()
 				} else {
 					allowPC.Uncheck()
+				}
+			case <-confirmPC.ClickedCh:
+				enable := !b.pcConfirm.Load()
+				var value uint32
+				if enable {
+					value = 1
+				}
+				if err := settings.SetDWordValue("ConfirmPCPrinting", value); err != nil {
+					alert(err.Error(), windows.MB_ICONERROR)
+					continue
+				}
+				b.pcConfirm.Store(enable)
+				if enable {
+					confirmPC.Check()
+				} else {
+					confirmPC.Uncheck()
 				}
 			case <-hostAddress.ClickedCh:
 				alert(hostAddresses(), windows.MB_ICONINFORMATION)

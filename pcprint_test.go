@@ -60,3 +60,49 @@ func TestPCPrintHostSwitchAndSharedQueue(t *testing.T) {
 		t.Fatalf("expected one successful submission, status %d, jobs %d", got, printed)
 	}
 }
+
+func TestPCPrintConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		enabled     bool
+		decision    error
+		status      int
+		shouldPrint bool
+	}{
+		{"disabled", false, errPrintDeclined, http.StatusNoContent, true},
+		{"approved", true, nil, http.StatusNoContent, true},
+		{"declined", true, errPrintDeclined, http.StatusForbidden, false},
+		{"timed out", true, errConfirmationExpired, http.StatusRequestTimeout, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prompts, prints := 0, 0
+			b := &bridge{busy: make(chan struct{}, 1)}
+			b.selected.Store(&printer{name: "Printer"})
+			b.pcEnabled.Store(true)
+			b.pcConfirm.Store(tc.enabled)
+			b.confirmPrint = func(context.Context, string, string, int64) error {
+				prompts++
+				return tc.decision
+			}
+			b.print = func(ctx context.Context, _ printer, body io.Reader, _ string, opts options) error {
+				if _, err := io.Copy(io.Discard, body); err != nil {
+					return err
+				}
+				if err := opts.beforePrint(ctx); err != nil {
+					return err
+				}
+				prints++
+				return nil
+			}
+			req := httptest.NewRequest(http.MethodPost, pcprint.Path, strings.NewReader("%PDF-1.4"))
+			req.RemoteAddr = "127.0.0.1:8080"
+			req.Header.Set(pcprint.Header, pcprint.Version)
+			req.Header.Set("Content-Type", pcprint.PDF)
+			rec := httptest.NewRecorder()
+			b.ServeHTTP(rec, req)
+			if rec.Code != tc.status || (prompts == 1) != tc.enabled || (prints == 1) != tc.shouldPrint {
+				t.Fatalf("status=%d, prompts=%d, jobs=%d", rec.Code, prompts, prints)
+			}
+		})
+	}
+}

@@ -43,19 +43,22 @@ type printer struct {
 }
 
 type options struct {
-	copies int
-	paper  string
-	mono   bool
+	beforePrint func(context.Context) error
+	copies      int
+	paper       string
+	mono        bool
 }
 
 type bridge struct {
-	selected  atomic.Pointer[printer]
-	pcEnabled atomic.Bool
-	busy      chan struct{}
-	print     func(context.Context, printer, io.Reader, string, options) error
-	mu        sync.Mutex
-	next      int
-	jobs      map[int]goipp.Attributes
+	selected     atomic.Pointer[printer]
+	pcEnabled    atomic.Bool
+	pcConfirm    atomic.Bool
+	confirmPrint func(context.Context, string, string, int64) error
+	busy         chan struct{}
+	print        func(context.Context, printer, io.Reader, string, options) error
+	mu           sync.Mutex
+	next         int
+	jobs         map[int]goipp.Attributes
 }
 
 func launchBridge(b *bridge) (*http.Server, error) {

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AirPrint Bridge</title>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="app-name">AirPrint Bridge</span>
+      <h1>Печать на другом ПК</h1>
+    </header>
+    <section class="destination" aria-label="Хост">
+      <label for="address">Хост печати</label>
+      <div class="controls">
+        <input id="address" list="hosts" placeholder="IPv4, например 192.168.1.25" autocomplete="off">
+        <datalist id="hosts"></datalist>
+        <button id="discover" type="button" class="secondary">Найти хосты</button>
+      </div>
+      <p class="host-note" id="host-note" aria-live="polite"></p>
+    </section>
+    <section id="workspace">
+      <button id="drop" type="button" class="drop">
+        <span class="plus" aria-hidden="true">+</span>
+        <strong>Перетащите файлы сюда</strong>
+        <span>или выберите их на компьютере</span>
+      </button>
+      <input id="files" type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.odt,.rtf,.xls,.xlsx,.ods,.csv,.ppt,.pptx,.odp,.txt">
+      <ul id="queue" aria-label="Файлы для печати"></ul>
+      <footer>
+        <div id="feedback" aria-live="polite"></div>
+        <button id="send" class="primary" type="button" disabled>Отправить</button>
+      </footer>
+    </section>
+    <section id="flight" class="flight" aria-live="polite" hidden>
+      <div id="stack" class="stack" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div id="indicator" class="indicator" aria-hidden="true"><span></span></div>
+      <h2 id="flight-title">Отправляем файлы</h2>
+      <p id="progress"></p>
+    </section>
+  </main>
+</body>
+</html>

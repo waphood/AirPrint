@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"image"
@@ -33,7 +34,7 @@ func (b *bridge) servePCPrint(w http.ResponseWriter, r *http.Request) {
 	enabled := b.pcEnabled.Load()
 	if r.Method == http.MethodGet {
 		name, _ := os.Hostname()
-		info := pcprint.Host{Version: pcprint.Version, Name: name, Enabled: enabled}
+		info := pcprint.Host{Version: pcprint.Version, Name: name, Enabled: enabled, Confirmation: b.pcConfirm.Load()}
 		if p != nil {
 			info.Printer = p.name
 		}
@@ -76,11 +77,39 @@ func (b *bridge) servePCPrint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := http.MaxBytesReader(w, r.Body, pcprint.MaxDocument)
-	if err := b.print(r.Context(), *p, body, format, options{copies: 1, paper: "A4", mono: !p.color}); err != nil {
-		log.Printf("PC print failed: %v", err)
-		if errors.Is(err, errInvalidImage) {
+	opts := options{copies: 1, paper: "A4", mono: !p.color}
+	opts.beforePrint = func(ctx context.Context) error {
+		if !b.pcEnabled.Load() {
+			return errClientPrintingDisabled
+		}
+		if b.pcConfirm.Load() {
+			if b.confirmPrint == nil {
+				return errConfirmationUnavailable
+			}
+			peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+			if err := b.confirmPrint(ctx, peer, p.name, r.ContentLength); err != nil {
+				return err
+			}
+			if !b.pcEnabled.Load() {
+				return errClientPrintingDisabled
+			}
+		}
+		return nil
+	}
+	if err := b.print(r.Context(), *p, body, format, opts); err != nil {
+		switch {
+		case errors.Is(err, errClientPrintingDisabled):
+			http.Error(w, "client-printing-disabled", http.StatusForbidden)
+		case errors.Is(err, errPrintDeclined):
+			http.Error(w, "print-declined", http.StatusForbidden)
+		case errors.Is(err, errConfirmationExpired):
+			http.Error(w, "confirmation-expired", http.StatusRequestTimeout)
+		case errors.Is(err, errConfirmationUnavailable):
+			http.Error(w, "confirmation-unavailable", http.StatusServiceUnavailable)
+		case errors.Is(err, errInvalidImage):
 			http.Error(w, "invalid-image", http.StatusUnprocessableEntity)
-		} else {
+		default:
+			log.Printf("PC print failed: %v", err)
 			http.Error(w, "print-failed", http.StatusInternalServerError)
 		}
 		return
@@ -88,7 +117,13 @@ func (b *bridge) servePCPrint(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-var errInvalidImage = errors.New("invalid or oversized print image")
+var (
+	errInvalidImage            = errors.New("invalid or oversized print image")
+	errClientPrintingDisabled  = errors.New("PC client printing disabled")
+	errPrintDeclined           = errors.New("print declined")
+	errConfirmationExpired     = errors.New("print confirmation expired")
+	errConfirmationUnavailable = errors.New("print confirmation unavailable")
+)
 
 func writePrintImage(dst *os.File, src io.Reader, format string) error {
 	limited := &io.LimitedReader{R: src, N: pcprint.MaxDocument + 1}
