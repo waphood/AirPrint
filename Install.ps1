@@ -121,10 +121,9 @@ try {
         $taskArguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $target 'Update.ps1') + '"'
         $action = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument $taskArguments
         $logon = New-ScheduledTaskTrigger -AtLogOn -User $user
-        $repeating = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 15)
         $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
-        Register-ScheduledTask -TaskName 'AirPrint Bridge Update' -Action $action -Trigger @($logon, $repeating) -Principal $principal -Settings $settings -Force | Out-Null
+        Register-ScheduledTask -TaskName 'AirPrint Bridge Update' -Action $action -Trigger $logon -Principal $principal -Settings $settings -Force | Out-Null
     } catch {
         Write-Warning ('Автообновление не настроено: ' + $_.Exception.Message)
         if ($graphical) { Write-Output 'AIRPRINT_UPDATE_TASK_UNAVAILABLE' }

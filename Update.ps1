@@ -22,6 +22,18 @@ try {
         return
     }
 
+    # Older installs also had a repeating trigger. Keep their original logon trigger.
+    $task = Get-ScheduledTask -TaskName 'AirPrint Bridge Update' -TaskPath '\' -ErrorAction SilentlyContinue
+    if ($task) {
+        $scriptPath = Join-Path $root 'Update.ps1'
+        $ownAction = $task.Actions | Where-Object { $_.Arguments -and $_.Arguments.Contains('"' + $scriptPath + '"') }
+        $logonTriggers = @($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })
+        if ($ownAction -and $logonTriggers.Count -eq 1 -and @($task.Triggers).Count -gt 1) {
+            Set-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Trigger $logonTriggers | Out-Null
+            return
+        }
+    }
+
     # Recover a marker left by an interrupted updater instance.
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     if (Find-InstalledProcess $client) { return }
