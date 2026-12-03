@@ -35,17 +35,28 @@ func runPortable() error {
 	if runtime.GOOS == "darwin" {
 		opener = "/usr/bin/open"
 	}
-	if err := exec.Command(opener, address).Run(); err != nil {
+	command := exec.Command(opener, address)
+	if err := command.Start(); err != nil {
 		return fmt.Errorf("не удалось открыть браузер: %w", err)
 	}
+	opened := make(chan error, 1)
+	go func() { opened <- command.Wait() }()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
-	select {
-	case <-signals:
-	case <-done:
+	for {
+		select {
+		case err := <-opened:
+			if err != nil {
+				return fmt.Errorf("не удалось открыть браузер: %w", err)
+			}
+			opened = nil
+		case <-signals:
+			return nil
+		case <-done:
+			return nil
+		}
 	}
-	return nil
 }
 
 func loadAddress(root string) string {

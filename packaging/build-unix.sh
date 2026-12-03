@@ -29,7 +29,7 @@ case "$(uname -s)" in
     for arch in amd64 arm64; do
       GOOS=darwin GOARCH=$arch go build -trimpath -ldflags="-s -w" -o "$scratch/client-$arch" ./cmd/airprint-client
       case "$arch" in amd64) swift_arch=x86_64 ;; *) swift_arch=arm64 ;; esac
-      xcrun swiftc -O -target "$swift_arch-apple-macos11.0" packaging/macos/Launcher.swift -o "$scratch/launcher-$arch"
+      xcrun swiftc -O -target "$swift_arch-apple-macos12.0" packaging/macos/Launcher.swift -o "$scratch/launcher-$arch"
     done
     lipo -create "$scratch/client-amd64" "$scratch/client-arm64" -output "$app/Contents/MacOS/airprint-client"
     lipo -create "$scratch/launcher-amd64" "$scratch/launcher-arm64" -output "$app/Contents/MacOS/Launcher"
