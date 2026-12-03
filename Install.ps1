@@ -102,6 +102,13 @@ try {
         $shortcut.TargetPath = $client
         $shortcut.WorkingDirectory = $target
         $shortcut.Save()
+        $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+        if ($desktop) {
+            $shortcut = $shell.CreateShortcut((Join-Path $desktop 'AirPrint Client.lnk'))
+            $shortcut.TargetPath = $client
+            $shortcut.WorkingDirectory = $target
+            $shortcut.Save()
+        }
         foreach ($extension in 'pdf','png','jpg','jpeg','doc','docx','odt','rtf','xls','xlsx','ods','csv','ppt','pptx','odp','txt') {
             $verb = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Classes\SystemFileAssociations\.$extension\shell\AirPrintBridge")
             try {

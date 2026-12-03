@@ -93,6 +93,12 @@ try {
         if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
     }
 
+    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+    if ($desktop) {
+        $shortcut = Join-Path $desktop 'AirPrint Client.lnk'
+        if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
+    }
+
     $temp = [IO.Path]::GetTempPath()
     Get-ChildItem -LiteralPath $temp -Directory -Filter 'AirPrintClient-*' | Where-Object { $_.Name -match '^AirPrintClient-\d+$' } | Remove-Item -Recurse -Force
     $icon = Join-Path $temp 'systray_temp_icon_250eaa7ab262a58ea018abb1a6231d4f'

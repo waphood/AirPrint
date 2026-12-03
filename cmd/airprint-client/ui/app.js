@@ -232,6 +232,15 @@ for (const event of ["copy", "selectstart", "contextmenu"]) {
   try {
     const initial = await (await request("api/init")).json();
     address.value = initial.address || "";
+    const exit = byId("exit");
+    exit.hidden = !initial.canExit;
+    exit.onclick = async () => {
+      if (busy) return;
+      await request("api/exit", {method: "POST"});
+      document.querySelector("main").replaceChildren(Object.assign(document.createElement("p"), {
+        textContent: "AirPrint Client закрыт. Вкладку можно закрыть."
+      }));
+    };
     for (const file of initial.files || []) {
       const error = file.kind === "invalid" ? "Файл недоступен или формат не поддерживается." : "";
       const preview = !error && images.has(extension(file.name)) && file.size <= previewLimit

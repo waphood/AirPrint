@@ -9,8 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"airprint-bridge/internal/pcprint"
@@ -25,6 +25,22 @@ func officeDocument(path string) bool {
 }
 
 func libreOffice() string {
+	if runtime.GOOS == "windows" {
+		return windowsLibreOffice()
+	}
+	if path, err := exec.LookPath("soffice"); err == nil {
+		return path
+	}
+	if runtime.GOOS == "darwin" {
+		path := "/Applications/LibreOffice.app/Contents/MacOS/soffice"
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
+	}
+	return ""
+}
+
+func windowsLibreOffice() string {
 	if path, err := exec.LookPath("soffice.com"); err == nil {
 		return path
 	}
@@ -60,12 +76,16 @@ func convertDocument(ctx context.Context, file printFile) (printFile, func(), er
 		return printFile{}, undo, errors.New("Документ изменился или недоступен.")
 	}
 	// The profile is isolated from other LibreOffice sessions.
-	profile := (&url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(filepath.Join(tmp, "profile"))}).String()
+	profilePath := filepath.ToSlash(filepath.Join(tmp, "profile"))
+	if !strings.HasPrefix(profilePath, "/") {
+		profilePath = "/" + profilePath
+	}
+	profile := (&url.URL{Scheme: "file", Path: profilePath}).String()
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, converter, "-env:UserInstallation="+profile, "--headless", "--norestore",
 		"--convert-to", "pdf", "--outdir", tmp, path)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	hideConsole(cmd)
 	if err := cmd.Run(); err != nil {
 		cleanup()
 		return printFile{}, undo, fmt.Errorf("LibreOffice не смог преобразовать документ в PDF: %w", err)
