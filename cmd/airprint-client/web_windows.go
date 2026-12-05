@@ -15,6 +15,7 @@ func openWebClient(args []string) (bool, error) {
 	if version, err := webviewloader.GetInstalledVersion(); err != nil || version == "" {
 		return false, nil
 	}
+	const width, height = 960, 720
 	address, root, stop, err := startWebClient(args, nil)
 	if err != nil {
 		return true, err
@@ -23,12 +24,13 @@ func openWebClient(args []string) (bool, error) {
 	window := webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:      filepath.Join(root, "webview"),
 		AutoFocus:     true,
-		WindowOptions: webview2.WindowOptions{Title: "AirPrint Bridge", Width: 960, Height: 720, Center: true},
+		WindowOptions: webview2.WindowOptions{Title: "AirPrint Bridge", Width: width, Height: height, Center: true},
 	})
 	if window == nil {
 		return false, nil
 	}
 	defer window.Destroy()
+	window.SetSize(width, height, webview2.HintFixed)
 	window.Navigate(address)
 	window.Run()
 	return true, nil

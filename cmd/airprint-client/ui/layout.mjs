@@ -191,7 +191,6 @@ async function refresh() {
   current.task = undefined;
   if (oldTask) oldTask.destroy().catch(() => {});
   apply.disabled = true;
-  percent.disabled = scale.value !== "custom";
   try {
     const settings = readOptions(current.source.count);
     current.page = Math.min(current.page, settings.selected.length - 1);
@@ -216,7 +215,10 @@ async function refresh() {
   }
 }
 
-fields.addEventListener("input", refresh);
+fields.addEventListener("input", event => {
+  if (event.target === percent) scale.value = "custom";
+  refresh();
+});
 previous.onclick = () => { session.page--; refresh(); };
 next.onclick = () => { session.page++; refresh(); };
 dialog.querySelector("#close-layout").onclick = () => dialog.close();
