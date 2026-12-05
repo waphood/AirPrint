@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+sh packaging/preview-assets.sh
 output=$1
 mkdir -p "$output"
 output=$(cd "$output" && pwd)

@@ -128,6 +128,10 @@ func prepare(paths []string) ([]printFile, error) {
 }
 
 func sendFile(ctx context.Context, endpoint string, file printFile) error {
+	return sendPrintFile(ctx, endpoint, file, "", "")
+}
+
+func sendPrintFile(ctx context.Context, endpoint string, file printFile, paper, copies string) error {
 	f, err := os.Open(file.path)
 	if err != nil {
 		return errors.New("Файл недоступен.")
@@ -144,6 +148,10 @@ func sendFile(ctx context.Context, endpoint string, file printFile) error {
 	req.ContentLength = file.size
 	req.Header.Set("Content-Type", file.format)
 	req.Header.Set(pcprint.Header, pcprint.Version)
+	if paper != "" || copies != "" {
+		req.Header.Set(pcprint.PaperHeader, paper)
+		req.Header.Set(pcprint.CopiesHeader, copies)
+	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return errors.New("Связь прервалась. Проверьте очередь на хосте перед повторной отправкой.")
@@ -154,6 +162,8 @@ func sendFile(ctx context.Context, endpoint string, file printFile) error {
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	switch strings.TrimSpace(string(body)) {
+	case "unsupported-layout":
+		return errors.New("Хост или выбранный принтер не поддерживает эти параметры печати.")
 	case "client-printing-disabled":
 		return errors.New("Хост отключил задания от ПК.")
 	case "no-printer":

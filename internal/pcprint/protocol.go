@@ -7,12 +7,14 @@ import (
 )
 
 const (
-	Path        = "/pc-print/v1"
-	Discovery   = "pcprint=1"
-	Header      = "X-AirPrint-Client"
-	Version     = "1"
-	Port        = 8631
-	MaxDocument = 128 << 20
+	Path         = "/pc-print/v1"
+	Discovery    = "pcprint=1"
+	Header       = "X-AirPrint-Client"
+	Version      = "1"
+	PaperHeader  = "X-AirPrint-Paper"
+	CopiesHeader = "X-AirPrint-Copies"
+	Port         = 8631
+	MaxDocument  = 128 << 20
 
 	PDF  = "application/pdf"
 	PNG  = "image/png"
@@ -20,11 +22,12 @@ const (
 )
 
 type Host struct {
-	Version      string `json:"version"`
-	Name         string `json:"name"`
-	Printer      string `json:"printer"`
-	Confirmation bool   `json:"confirmation,omitempty"`
-	Enabled      bool   `json:"enabled"`
+	Version      string   `json:"version"`
+	Name         string   `json:"name"`
+	Printer      string   `json:"printer"`
+	Confirmation bool     `json:"confirmation,omitempty"`
+	Enabled      bool     `json:"enabled"`
+	Papers       []string `json:"papers,omitempty"`
 }
 
 func Format(path string) string {

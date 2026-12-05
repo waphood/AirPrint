@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 
 	"airprint-bridge/internal/pcprint"
 )
@@ -37,6 +39,7 @@ func (b *bridge) servePCPrint(w http.ResponseWriter, r *http.Request) {
 		info := pcprint.Host{Version: pcprint.Version, Name: name, Enabled: enabled, Confirmation: b.pcConfirm.Load()}
 		if p != nil {
 			info.Printer = p.name
+			info.Papers = p.papers
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -69,6 +72,18 @@ func (b *bridge) servePCPrint(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "file-too-large", http.StatusRequestEntityTooLarge)
 		return
 	}
+	opts := options{copies: 1, paper: "A4", mono: !p.color}
+	paper, copies := r.Header.Get(pcprint.PaperHeader), r.Header.Get(pcprint.CopiesHeader)
+	if paper != "" || copies != "" {
+		count, err := strconv.Atoi(copies)
+		if err != nil || count < 1 || count > 99 || format != pcprint.PDF ||
+			!slices.Contains(p.papers, paper) {
+			http.Error(w, "unsupported-layout", http.StatusBadRequest)
+			return
+		}
+		opts.paper, opts.copies, opts.layout = paper, count, true
+	}
+
 	select {
 	case b.busy <- struct{}{}:
 		defer func() { <-b.busy }()
@@ -77,7 +92,6 @@ func (b *bridge) servePCPrint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := http.MaxBytesReader(w, r.Body, pcprint.MaxDocument)
-	opts := options{copies: 1, paper: "A4", mono: !p.color}
 	opts.beforePrint = func(ctx context.Context) error {
 		if !b.pcEnabled.Load() {
 			return errClientPrintingDisabled

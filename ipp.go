@@ -38,8 +38,9 @@ var operations = []goipp.Op{
 }
 
 type printer struct {
-	name  string
-	color bool
+	name   string
+	color  bool
+	papers []string
 }
 
 type options struct {
@@ -47,6 +48,7 @@ type options struct {
 	copies      int
 	paper       string
 	mono        bool
+	layout      bool
 }
 
 type bridge struct {

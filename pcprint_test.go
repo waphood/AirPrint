@@ -106,3 +106,42 @@ func TestPCPrintConfirmation(t *testing.T) {
 		})
 	}
 }
+
+func TestPCPrintPreparedLayout(t *testing.T) {
+	b := &bridge{busy: make(chan struct{}, 1)}
+	b.selected.Store(&printer{papers: []string{"A4", "A5"}})
+	b.pcEnabled.Store(true)
+	jobs := 0
+	b.print = func(_ context.Context, _ printer, _ io.Reader, _ string, opts options) error {
+		jobs++
+		if got := printSettings(opts); got != "noscale,2x,paper=A5,simplex,monochrome" {
+			t.Errorf("unexpected print settings: %q", got)
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		paper  string
+		copies string
+		want   int
+	}{
+		{"A3", "2", http.StatusBadRequest},
+		{"A5", "", http.StatusBadRequest},
+		{"A5", "100", http.StatusBadRequest},
+		{"A5", "2", http.StatusNoContent},
+	} {
+		req := httptest.NewRequest(http.MethodPost, pcprint.Path, strings.NewReader("%PDF-1.4"))
+		req.RemoteAddr = "127.0.0.1:8080"
+		req.Header.Set(pcprint.Header, pcprint.Version)
+		req.Header.Set("Content-Type", pcprint.PDF)
+		req.Header.Set(pcprint.PaperHeader, tc.paper)
+		req.Header.Set(pcprint.CopiesHeader, tc.copies)
+		rec := httptest.NewRecorder()
+		b.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("%s × %s returned %d, want %d", tc.paper, tc.copies, rec.Code, tc.want)
+		}
+	}
+	if jobs != 1 {
+		t.Errorf("accepted %d jobs, want 1", jobs)
+	}
+}

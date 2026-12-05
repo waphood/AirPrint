@@ -5,3 +5,5 @@
 
 /cmd/airprint-setup/*.syso
 /AirPrintSetup.exe
+
+/cmd/airprint-client/ui/vendor/

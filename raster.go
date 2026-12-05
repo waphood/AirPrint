@@ -206,7 +206,11 @@ func writeDocument(out *os.File, source io.Reader, format string) error {
 }
 
 func printSettings(opts options) string {
-	settings := []string{"fit", fmt.Sprintf("%dx", opts.copies), "paper=" + opts.paper, "simplex"}
+	scale := "fit"
+	if opts.layout {
+		scale = "noscale"
+	}
+	settings := []string{scale, fmt.Sprintf("%dx", opts.copies), "paper=" + opts.paper, "simplex"}
 	if opts.mono {
 		settings = append(settings, "monochrome")
 	} else {

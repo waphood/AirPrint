@@ -16,4 +16,9 @@ go list -deps -f '{{if and .Module (not .Module.Main)}}{{.Module.Path}}|{{.Modul
       cat "$notice"
     done
   done < "$modules"
+  for notice in cmd/airprint-client/ui/vendor/*-LICENSE cmd/airprint-client/ui/vendor/*/LICENSE*; do
+    [ -f "$notice" ] || continue
+    printf '\n\n%s\n' "$notice"
+    cat "$notice"
+  done
 } > "$target"

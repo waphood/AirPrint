@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -119,7 +120,7 @@ func (a *webClient) routes(host, origin, base string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self' blob:; worker-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		if r.Host != host || !strings.HasPrefix(r.URL.Path, base) ||
 			(r.Method != http.MethodGet && (r.Method != http.MethodPost || r.Header.Get("Origin") != origin)) {
 			http.NotFound(w, r)
@@ -128,9 +129,12 @@ func (a *webClient) routes(host, origin, base string) http.Handler {
 		a.active.Store(time.Now().Unix())
 		route := strings.TrimPrefix(r.URL.Path, base)
 		switch {
-		case r.Method == http.MethodGet && (route == "" || route == "app.css" || route == "app.js"):
+		case r.Method == http.MethodGet && (route == "" || route == "app.css" || route == "app.js" || route == "layout.mjs" || strings.HasPrefix(route, "vendor/")):
 			if route == "" {
 				route = "index.html"
+			}
+			if strings.HasSuffix(route, ".mjs") {
+				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			}
 			http.ServeFileFS(w, r, assets, route)
 		case r.Method == http.MethodGet && route == "api/init":
@@ -152,6 +156,20 @@ func (a *webClient) routes(host, origin, base string) http.Handler {
 			file, ok := a.files[id]
 			if err != nil || !ok || file.size > 16<<20 || pcprint.ImageSuffix(file.format) == "" {
 				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", file.format)
+			http.ServeFile(w, r, file.path)
+		case r.Method == http.MethodPost && route == "api/document":
+			if !a.upload.TryLock() {
+				http.Error(w, "Предыдущий файл ещё обрабатывается.", http.StatusConflict)
+				return
+			}
+			defer a.upload.Unlock()
+			file, cleanup, err := a.preparedFile(w, r)
+			defer cleanup()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
 			w.Header().Set("Content-Type", file.format)
@@ -197,39 +215,64 @@ func (a *webClient) send(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var file printFile
-	if idText := query.Get("id"); idText != "" {
-		id, err := strconv.Atoi(idText)
-		record, ok := a.files[id]
-		if err != nil || !ok {
-			return errors.New("Файл недоступен.")
-		}
-		file = record
-	} else {
-		name := query.Get("name")
-		if name == "" || len(name) > 1024 || filepath.Base(name) != name || filepath.VolumeName(name) != "" ||
-			strings.ContainsAny(name, ":\x00") || (pcprint.Format(name) == "" && !officeDocument(name)) {
-			return errors.New("Этот формат нужно сохранить в PDF перед отправкой.")
-		}
-		if r.ContentLength <= 0 || r.ContentLength > pcprint.MaxDocument {
-			return errors.New("Размер файла должен быть от 1 байта до 128 МБ.")
-		}
-		temp, err := os.CreateTemp(a.spool, "file-*"+strings.ToLower(filepath.Ext(name)))
-		if err != nil {
-			return err
-		}
-		defer os.Remove(temp.Name())
-		size, err := io.Copy(temp, http.MaxBytesReader(w, r.Body, pcprint.MaxDocument))
-		closeErr := temp.Close()
-		if err != nil || closeErr != nil || size != r.ContentLength {
-			return errors.New("Не удалось прочитать файл полностью.")
-		}
-		file = printFile{temp.Name(), pcprint.Format(name), size}
-	}
-	converted, cleanup, err := convertDocument(r.Context(), file)
+	file, cleanup, err := a.preparedFile(w, r)
 	defer cleanup()
 	if err != nil {
 		return err
 	}
-	return sendFile(r.Context(), endpoint, converted)
+	paper, copies := query.Get("paper"), query.Get("copies")
+	if paper != "" || copies != "" {
+		host, err := checkHost(r.Context(), endpoint)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(host.Papers, paper) {
+			return errors.New("Формат бумаги недоступен. Проверьте выбранный принтер и версию хоста.")
+		}
+	}
+	return sendPrintFile(r.Context(), endpoint, file, paper, copies)
+}
+
+func (a *webClient) preparedFile(w http.ResponseWriter, r *http.Request) (printFile, func(), error) {
+	file, remove, err := a.readFile(w, r)
+	if err != nil {
+		return printFile{}, remove, err
+	}
+	converted, cleanup, err := convertDocument(r.Context(), file)
+	return converted, func() {
+		cleanup()
+		remove()
+	}, err
+}
+
+func (a *webClient) readFile(w http.ResponseWriter, r *http.Request) (printFile, func(), error) {
+	query := r.URL.Query()
+	noop := func() {}
+	if idText := query.Get("id"); idText != "" {
+		id, err := strconv.Atoi(idText)
+		record, ok := a.files[id]
+		if err != nil || !ok {
+			return printFile{}, noop, errors.New("Файл недоступен.")
+		}
+		return record, noop, nil
+	}
+	name := query.Get("name")
+	if name == "" || len(name) > 1024 || filepath.Base(name) != name || filepath.VolumeName(name) != "" ||
+		strings.ContainsAny(name, ":\x00") || (pcprint.Format(name) == "" && !officeDocument(name)) {
+		return printFile{}, noop, errors.New("Этот формат нужно сохранить в PDF перед отправкой.")
+	}
+	if r.ContentLength <= 0 || r.ContentLength > pcprint.MaxDocument {
+		return printFile{}, noop, errors.New("Размер файла должен быть от 1 байта до 128 МБ.")
+	}
+	temp, err := os.CreateTemp(a.spool, "file-*"+strings.ToLower(filepath.Ext(name)))
+	if err != nil {
+		return printFile{}, noop, err
+	}
+	cleanup := func() { _ = os.Remove(temp.Name()) }
+	size, err := io.Copy(temp, http.MaxBytesReader(w, r.Body, pcprint.MaxDocument))
+	closeErr := temp.Close()
+	if err != nil || closeErr != nil || size != r.ContentLength {
+		return printFile{}, cleanup, errors.New("Не удалось прочитать файл полностью.")
+	}
+	return printFile{temp.Name(), pcprint.Format(name), size}, cleanup, nil
 }

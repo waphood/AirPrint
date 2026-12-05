@@ -43,5 +43,40 @@
       <p id="progress"></p>
     </section>
   </main>
+  <dialog id="print-layout">
+    <div class="layout-header">
+      <h2>Параметры печати</h2>
+      <button id="close-layout" class="secondary" type="button">Закрыть</button>
+    </div>
+    <div class="layout-body">
+      <fieldset aria-label="Параметры печати" disabled>
+        <label for="paper">Бумага</label>
+        <select id="paper"></select>
+        <label for="orientation">Ориентация</label>
+        <select id="orientation"><option value="portrait">Книжная</option><option value="landscape">Альбомная</option></select>
+        <label for="scale">Размер на листе</label>
+        <select id="scale"><option value="fit">Вписать</option><option value="actual">Фактический размер</option><option value="custom">Свой масштаб</option></select>
+        <label for="percent">Масштаб, %</label>
+        <input id="percent" type="number" min="10" max="400" value="100" disabled>
+        <label for="pages">Страницы</label>
+        <input id="pages" placeholder="Все, или 1, 3–5">
+        <label for="copies">Копий</label>
+        <input id="copies" type="number" min="1" max="99" value="1" required>
+      </fieldset>
+      <section class="layout-preview" aria-label="Предпросмотр">
+        <div id="print-preview"></div>
+        <div class="layout-navigation">
+          <button id="previous-page" class="secondary" type="button" aria-label="Предыдущая страница">←</button>
+          <span id="page-number"></span>
+          <button id="next-page" class="secondary" type="button" aria-label="Следующая страница">→</button>
+        </div>
+      </section>
+    </div>
+    <div class="layout-footer">
+      <div id="layout-status" aria-live="polite"></div>
+      <button id="reset-layout" class="secondary" type="button" hidden>Сбросить</button>
+      <button id="apply-layout" class="primary" type="button" disabled>Применить</button>
+    </div>
+  </dialog>
 </body>
 </html>

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -69,10 +70,33 @@ func listPrinters() ([]printer, error) {
 	for _, entry := range unsafe.Slice((*printerInfo5)(unsafe.Pointer(&buffer[0])), count) {
 		color, _, _ := deviceCapabilities.Call(uintptr(unsafe.Pointer(entry.name)),
 			uintptr(unsafe.Pointer(entry.port)), 32, 0, 0) // DC_COLORDEVICE
-		result = append(result, printer{windows.UTF16PtrToString(entry.name), color == 1})
+		result = append(result, printer{name: windows.UTF16PtrToString(entry.name), color: color == 1, papers: supportedPapers(entry.name, entry.port)})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].name < result[j].name })
 	return result, nil
+}
+
+func supportedPapers(name, port *uint16) []string {
+	// DC_PAPERS returns Windows DMPAPER identifiers.
+	count, _, _ := deviceCapabilities.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(port)), 2, 0, 0)
+	if count == 0 || count > 4096 {
+		return nil
+	}
+	ids := make([]uint16, count)
+	got, _, _ := deviceCapabilities.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(port)), 2, uintptr(unsafe.Pointer(&ids[0])), 0)
+	if got > count {
+		return nil
+	}
+	var papers []string
+	for _, paper := range []struct {
+		id   uint16
+		name string
+	}{{9, "A4"}, {11, "A5"}, {8, "A3"}, {1, "letter"}, {5, "legal"}} {
+		if slices.Contains(ids[:got], paper.id) {
+			papers = append(papers, paper.name)
+		}
+	}
+	return papers
 }
 
 func utf16(s string) *uint16 {

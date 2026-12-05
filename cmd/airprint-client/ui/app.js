@@ -75,8 +75,32 @@ function render() {
       release(entry);
       render();
     };
+    const layout = document.createElement("button");
+    layout.className = "secondary file-layout";
+    layout.type = "button";
+    layout.textContent = entry.layout ? "Изменить" : "Настроить";
+    layout.setAttribute("aria-label", "Параметры печати для " + entry.name);
+    layout.disabled = busy || entry.invalid;
+    layout.onclick = async () => {
+      const destination = address.value.trim();
+      if (!destination) {
+        feedback.textContent = "Сначала укажите хост печати.";
+        address.focus();
+        return;
+      }
+      try {
+        const {openLayout} = await import("./layout.mjs");
+        await openLayout(entry, destination, request, render);
+      } catch {
+        feedback.textContent = "Не удалось открыть параметры печати.";
+      }
+    };
+    if (entry.layout && !entry.error) {
+      const {paper, orientation, selected, copies} = entry.layout.settings;
+      meta.textContent = `${paper} · ${orientation === "landscape" ? "альбомная" : "книжная"} · стр. ${selected.length} · копий ${copies}`;
+    }
     label.append(name, meta);
-    row.append(label, remove);
+    row.append(label, layout, remove);
     queue.append(row);
   }
   send.disabled = busy || !entries.some(entry => !entry.invalid);
@@ -84,7 +108,7 @@ function render() {
 }
 
 function addFiles(files) {
-  if (busy) return;
+  if (busy || byId("print-layout").open) return;
   for (const file of files) {
     const error = describe(file.name, file.size);
     const preview = !error && images.has(extension(file.name)) && file.size <= previewLimit
@@ -168,11 +192,15 @@ send.addEventListener("click", async () => {
     const host = await (await request("api/host?" + hostQuery, {method: "POST"})).json();
     for (const entry of batch) {
       const params = new URLSearchParams({address: destination});
-      if (entry.file) params.set("name", entry.name);
+      if (entry.layout) {
+        params.set("name", "layout.pdf");
+        params.set("paper", entry.layout.settings.paper);
+        params.set("copies", entry.layout.settings.copies);
+      } else if (entry.file) params.set("name", entry.name);
       else params.set("id", entry.id);
       progress.textContent = `${accepted} из ${batch.length} принято · ${host.confirmation ? "Подтвердите на хосте: " : ""}${entry.name}`;
       try {
-        await request("api/send?" + params, {method: "POST", body: entry.file});
+        await request("api/send?" + params, {method: "POST", body: entry.layout?.file || entry.file});
       } catch (failure) {
         entry.error = failure.message;
         throw failure;
